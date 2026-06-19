@@ -1,117 +1,124 @@
 "use client";
 
-import * as React from "react";
-import { toast } from "sonner";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import {
-  Plus,
   Search,
-  RefreshCw,
+  Plus,
   Pencil,
   Trash2,
   FolderTree,
   ChevronRight,
   ChevronDown,
+  X,
+  CornerDownRight,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/status-badge";
-import { cn } from "@/lib/utils";
-import { STATUS_META, type Category, type CategoryStatus } from "@/lib/mock-db";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { Section } from "@/components/section";
 
-type TreeNode = Category & { children: TreeNode[]; level: number };
-
-function buildTree(list: Category[]): TreeNode[] {
-  const map = new Map<string, TreeNode>();
-  list.forEach((c) => map.set(c.id, { ...c, children: [], level: 0 }));
-  const roots: TreeNode[] = [];
-  list.forEach((c) => {
-    const node = map.get(c.id)!;
-    if (c.parentId && map.has(c.parentId)) {
-      const parent = map.get(c.parentId)!;
-      node.level = parent.level + 1;
-      parent.children.push(node);
-    } else {
-      roots.push(node);
-    }
-  });
-  const sortRec = (nodes: TreeNode[]) => {
-    nodes.sort((a, b) => a.sort - b.sort);
-    nodes.forEach((n) => sortRec(n.children));
-  };
-  sortRec(roots);
-  return roots;
+interface Category {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sort: number;
+  status: "active" | "disabled";
+  createdAt: string;
+  productCount?: number;
 }
 
-function flattenTree(roots: TreeNode[]): TreeNode[] {
-  const out: TreeNode[] = [];
-  const walk = (nodes: TreeNode[]) => {
-    nodes.forEach((n) => {
-      out.push(n);
-      walk(n.children);
-    });
-  };
-  walk(roots);
-  return out;
-}
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态" },
+  { value: "active", label: "启用" },
+  { value: "disabled", label: "停用" },
+];
 
 export default function CategoriesPage() {
-  const [list, setList] = React.useState<Category[]>([]);
-  const [keyword, setKeyword] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("");
-  const [loading, setLoading] = React.useState(true);
-  const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set());
-  const [editing, setEditing] = React.useState<Category | null>(null);
-  const [open, setOpen] = React.useState(false);
+  const [list, setList] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<Category | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const load = React.useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     const params = new URLSearchParams();
     if (keyword) params.set("keyword", keyword);
-    if (statusFilter) params.set("status", statusFilter);
+    if (status) params.set("status", status);
     const res = await fetch(`/api/categories?${params}`);
     const json = await res.json();
     if (json.success) setList(json.data);
     setLoading(false);
-  }, [keyword, statusFilter]);
+  }, [keyword, status]);
 
-  React.useEffect(() => {
-    const t = setTimeout(load, 200);
-    return () => clearTimeout(t);
+  useEffect(() => {
+    load();
   }, [load]);
 
-  const tree = React.useMemo(() => buildTree(list), [list]);
-  const flat = React.useMemo(() => flattenTree(tree), [tree]);
-
-  const visibleNodes = React.useMemo(() => {
-    const out: TreeNode[] = [];
-    const walk = (nodes: TreeNode[]) => {
-      nodes.forEach((n) => {
-        out.push(n);
-        if (!collapsed.has(n.id)) walk(n.children);
-      });
+  // 计算节点深度
+  const depthMap = useMemo(() => {
+    const m = new Map<string, number>();
+    const byId = new Map(list.map((c) => [c.id, c]));
+    const getDepth = (id: string, guard = 0): number => {
+      if (guard > 5) return 0;
+      if (m.has(id)) return m.get(id)!;
+      const c = byId.get(id);
+      if (!c || !c.parentId) {
+        m.set(id, 0);
+        return 0;
+      }
+      const d = getDepth(c.parentId, guard + 1) + 1;
+      m.set(id, d);
+      return d;
     };
-    walk(tree);
-    return out;
-  }, [tree, collapsed]);
+    list.forEach((c) => getDepth(c.id));
+    return m;
+  }, [list]);
 
-  const toggleCollapse = (id: string) => {
+  // 父子关系
+  const childrenOf = useMemo(() => {
+    const m = new Map<string | null, Category[]>();
+    list.forEach((c) => {
+      const key = c.parentId;
+      if (!m.has(key)) m.set(key, []);
+      m.get(key)!.push(c);
+    });
+    m.forEach((arr) => arr.sort((a, b) => a.sort - b.sort));
+    return m;
+  }, [list]);
+
+  const roots = childrenOf.get(null) || [];
+
+  // 过滤命中的节点及其所有祖先（保持树完整）
+  const visibleIds = useMemo(() => {
+    if (!keyword && !status) return null;
+    const matched = new Set<string>();
+    list.forEach((c) => {
+      const matchK = !keyword || c.name.toLowerCase().includes(keyword.toLowerCase());
+      const matchS = !status || c.status === status;
+      if (matchK && matchS) matched.add(c.id);
+    });
+    const visible = new Set(matched);
+    matched.forEach((id) => {
+      let cur = list.find((c) => c.id === id);
+      while (cur && cur.parentId) {
+        visible.add(cur.parentId);
+        cur = list.find((c) => c.id === cur!.parentId);
+      }
+    });
+    return visible;
+  }, [keyword, status, list]);
+
+  const isVisible = (id: string) => !visibleIds || visibleIds.has(id);
+
+  const toggle = (id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -120,328 +127,502 @@ export default function CategoriesPage() {
     });
   };
 
-  const openCreate = () => {
-    setEditing(null);
-    setOpen(true);
+  const onCreate = (parent: Category | null) => {
+    setEditing(parent ? ({ id: "", name: "", parentId: parent.id, sort: 0, status: "active", createdAt: "" } as Category) : null);
+    setDialogOpen(true);
   };
-
-  const openEdit = (c: Category) => {
+  const onEdit = (c: Category) => {
     setEditing(c);
-    setOpen(true);
+    setDialogOpen(true);
   };
-
-  const handleDelete = async (c: Category) => {
-    if (!confirm(`确定删除类目「${c.name}」？子级类目也会被一并删除。`)) return;
-    const res = await fetch(`/api/categories/${c.id}`, { method: "DELETE" });
+  const onDelete = async () => {
+    if (!deleteTarget) return;
+    const res = await fetch(`/api/categories/${deleteTarget.id}`, { method: "DELETE" });
     const json = await res.json();
     if (json.success) {
-      toast.success("已删除");
+      toast.success("类目已删除");
+      setDeleteTarget(null);
       load();
     } else {
       toast.error(json.error || "删除失败");
     }
   };
 
+  const onToggleStatus = async (c: Category) => {
+    const next = c.status === "active" ? "disabled" : "active";
+    const res = await fetch(`/api/categories/${c.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: next }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      toast.success(next === "active" ? "已启用" : "已停用");
+      load();
+    } else {
+      toast.error(json.error || "操作失败");
+    }
+  };
+
+  const renderRow = (c: Category) => {
+    const depth = depthMap.get(c.id) || 0;
+    const children = childrenOf.get(c.id) || [];
+    const hasChildren = children.length > 0;
+    const isCollapsed = collapsed.has(c.id);
+    if (!isVisible(c.id)) return null;
+    return (
+      <RowGroup key={c.id}>
+        <CategoryRow
+          c={c}
+          depth={depth}
+          hasChildren={hasChildren}
+          isCollapsed={isCollapsed}
+          onToggle={() => toggle(c.id)}
+          onAddChild={() => onCreate(c)}
+          onEdit={() => onEdit(c)}
+          onDelete={() => setDeleteTarget(c)}
+          onToggleStatus={() => onToggleStatus(c)}
+        />
+        {hasChildren &&
+          !isCollapsed &&
+          children.map((ch) => renderRow(ch))}
+      </RowGroup>
+    );
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">类目管理</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            维护商品类目层级结构，最多支持二级分类
-          </p>
+    <div className="space-y-4">
+      <PageHeader
+        title="类目管理"
+        description="维护一/二/三级商品类目结构，最多支持 3 级嵌套"
+        action={
+          <Button onClick={() => onCreate(null)}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            新建一级类目
+          </Button>
+        }
+      />
+
+      <Section title="筛选条件" description="支持按名称、状态检索，自动展开命中节点">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative w-[280px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="搜索类目名称"
+              className="pl-9"
+            />
+          </div>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          >
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <Button
+            variant="outline"
+            onClick={() => { setKeyword(""); setStatus(""); }}
+          >
+            重置
+          </Button>
         </div>
-        <Button onClick={openCreate} className="bg-indigo-600 hover:bg-indigo-700">
-          <Plus className="mr-1.5 h-4 w-4" />
-          新建类目
-        </Button>
-      </div>
+      </Section>
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索类目名称"
-                className="h-9 w-64 pl-9"
-              />
-            </div>
-            <Select value={statusFilter || "all"} onValueChange={(v) => setStatusFilter(v === "all" ? "" : v)}>
-              <SelectTrigger className="h-9 w-40">
-                <SelectValue placeholder="状态筛选" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="active">启用</SelectItem>
-                <SelectItem value="disabled">禁用</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button variant="outline" size="sm" onClick={load} className="h-9">
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-              刷新
-            </Button>
-            <div className="ml-auto text-xs text-slate-500">
-              共 {list.length} 个类目
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-0">
-          <div className="border-b border-slate-100 bg-slate-50/50 px-5 py-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            类目树 · 共 {flat.length} 项
-          </div>
-          {loading ? (
-            <div className="space-y-2 p-5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-12 animate-pulse rounded bg-slate-50" />
-              ))}
-            </div>
-          ) : visibleNodes.length === 0 ? (
-            <EmptyState onCreate={openCreate} />
+      <Section
+        title="类目树"
+        description={`共 ${list.length} 个类目 · 一级 ${roots.length} 个`}
+        right={
+          loading ? (
+            <span className="text-xs text-slate-400">加载中…</span>
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {visibleNodes.map((n) => {
-                const hasChildren = n.children.length > 0;
-                const isCollapsed = collapsed.has(n.id);
-                return (
-                  <li
-                    key={n.id}
-                    className="group flex items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50"
-                  >
-                    <div
-                      style={{ paddingLeft: n.level * 24 }}
-                      className="flex flex-1 items-center gap-2"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => hasChildren && toggleCollapse(n.id)}
-                        className={cn(
-                          "flex h-5 w-5 items-center justify-center rounded text-slate-400",
-                          hasChildren ? "hover:bg-slate-200 hover:text-slate-600" : "invisible"
-                        )}
-                      >
-                        {isCollapsed ? (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      {n.level === 0 ? (
-                        <FolderTree className="h-4 w-4 text-indigo-500" />
-                      ) : (
-                        <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-slate-300" />
-                      )}
-                      <span className="text-sm font-medium text-slate-900">{n.name}</span>
-                      <span className="text-[11px] text-slate-400">
-                        排序 {n.sort}
-                      </span>
-                    </div>
-                    <StatusBadge tone={STATUS_META.category[n.status as CategoryStatus].tone}>
-                      {STATUS_META.category[n.status as CategoryStatus].label}
-                    </StatusBadge>
-                    <span className="text-xs text-slate-400 tabular-nums">
-                      {new Date(n.createdAt).toLocaleDateString("zh-CN")}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-slate-500 hover:text-indigo-600"
-                        onClick={() => openEdit(n)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-slate-500 hover:text-rose-600"
-                        onClick={() => handleDelete(n)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setCollapsed(new Set())}
+                className="text-xs text-slate-500 hover:text-indigo-600"
+              >
+                全部展开
+              </button>
+              <span className="text-slate-300">·</span>
+              <button
+                onClick={() => setCollapsed(new Set(list.map((c) => c.id)))}
+                className="text-xs text-slate-500 hover:text-indigo-600"
+              >
+                全部折叠
+              </button>
+            </div>
+          )
+        }
+      >
+        {list.length === 0 && !loading ? (
+          <EmptyState
+            icon={FolderTree}
+            title="还没有类目"
+            description="从一级类目开始搭建，商品会归属到具体的叶子类目"
+            action={
+              <Button onClick={() => onCreate(null)}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                新建一级类目
+              </Button>
+            }
+          />
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-slate-200">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 text-left">类目名称</th>
+                  <th className="px-4 py-3 text-left">级别</th>
+                  <th className="px-4 py-3 text-left">商品数</th>
+                  <th className="px-4 py-3 text-left">排序</th>
+                  <th className="px-4 py-3 text-left">状态</th>
+                  <th className="px-4 py-3 text-left">创建时间</th>
+                  <th className="px-4 py-3 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roots.map((c) => renderRow(c))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
 
       <CategoryDialog
-        open={open}
-        onOpenChange={setOpen}
-        editing={editing}
-        list={list}
+        open={dialogOpen}
+        category={editing}
+        allCategories={list}
+        onClose={() => setDialogOpen(false)}
         onSaved={() => {
-          setOpen(false);
+          setDialogOpen(false);
           load();
         }}
+      />
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="删除类目"
+        description={
+          deleteTarget
+            ? `确定删除「${deleteTarget.name}」？若有子类目或商品将无法删除。`
+            : ""
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={onDelete}
+        confirmText="删除"
+        danger
       />
     </div>
   );
 }
 
+function RowGroup({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}
+
+function CategoryRow({
+  c,
+  depth,
+  hasChildren,
+  isCollapsed,
+  onToggle,
+  onAddChild,
+  onEdit,
+  onDelete,
+  onToggleStatus,
+}: {
+  c: Category;
+  depth: number;
+  hasChildren: boolean;
+  isCollapsed: boolean;
+  onToggle: () => void;
+  onAddChild: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onToggleStatus: () => void;
+}) {
+  const levelLabel = ["一级", "二级", "三级"][depth] || `${depth + 1} 级`;
+  const levelTone =
+    depth === 0
+      ? "bg-indigo-50 text-indigo-700 border-indigo-100"
+      : depth === 1
+        ? "bg-sky-50 text-sky-700 border-sky-100"
+        : "bg-slate-100 text-slate-600 border-slate-200";
+  return (
+    <tr className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+      <td className="px-4 py-3">
+        <div className="flex items-center" style={{ paddingLeft: depth * 28 }}>
+          {hasChildren ? (
+            <button
+              onClick={onToggle}
+              className="mr-1.5 flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          ) : (
+            <span className="mr-1.5 inline-block h-5 w-5" />
+          )}
+          <FolderTree
+            className={`mr-1.5 h-3.5 w-3.5 ${
+              depth === 0 ? "text-indigo-500" : "text-slate-400"
+            }`}
+          />
+          <span className={`font-medium ${depth === 0 ? "text-slate-900" : "text-slate-700"}`}>
+            {c.name}
+          </span>
+        </div>
+      </td>
+      <td className="px-4 py-3">
+        <span className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${levelTone}`}>
+          {levelLabel}
+        </span>
+      </td>
+      <td className="px-4 py-3 tabular-nums text-slate-600">{c.productCount ?? 0}</td>
+      <td className="px-4 py-3 tabular-nums text-slate-600">{c.sort}</td>
+      <td className="px-4 py-3">
+        <StatusBadge tone={c.status === "active" ? "success" : "neutral"}>
+          {c.status === "active" ? "启用" : "停用"}
+        </StatusBadge>
+      </td>
+      <td className="px-4 py-3 text-xs text-slate-500">
+        {new Date(c.createdAt).toLocaleString("zh-CN", { hour12: false })}
+      </td>
+      <td className="px-4 py-3 text-right">
+        <div className="inline-flex items-center gap-1">
+          {depth < 2 && (
+            <button
+              onClick={onAddChild}
+              className="rounded px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50"
+            >
+              <CornerDownRight className="mr-0.5 inline h-3 w-3" />
+              新增子类目
+            </button>
+          )}
+          <button
+            onClick={onToggleStatus}
+            className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+          >
+            {c.status === "active" ? "停用" : "启用"}
+          </button>
+          <button
+            onClick={onEdit}
+            className="rounded px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50"
+          >
+            <Pencil className="mr-0.5 inline h-3 w-3" />
+            编辑
+          </button>
+          <button
+            onClick={onDelete}
+            className="rounded px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+          >
+            <Trash2 className="mr-0.5 inline h-3 w-3" />
+            删除
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function CategoryDialog({
   open,
-  onOpenChange,
-  editing,
-  list,
+  category,
+  allCategories,
+  onClose,
   onSaved,
 }: {
   open: boolean;
-  onOpenChange: (v: boolean) => void;
-  editing: Category | null;
-  list: Category[];
+  category: Category | null;
+  allCategories: Category[];
+  onClose: () => void;
   onSaved: () => void;
 }) {
-  const [name, setName] = React.useState("");
-  const [parentId, setParentId] = React.useState<string>("");
-  const [sort, setSort] = React.useState(0);
-  const [status, setStatus] = React.useState<CategoryStatus>("active");
-  const [submitting, setSubmitting] = React.useState(false);
+  const [name, setName] = useState("");
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [sort, setSort] = useState(0);
+  const [status, setStatus] = useState<"active" | "disabled">("active");
+  const [saving, setSaving] = useState(false);
 
-  React.useEffect(() => {
-    if (open) {
-      setName(editing?.name || "");
-      setParentId(editing?.parentId || "");
-      setSort(editing?.sort ?? 0);
-      setStatus((editing?.status as CategoryStatus) || "active");
+  const isEdit = !!category && !!category.id;
+
+  // 计算当前节点的深度
+  const getDepth = (id: string | null, guard = 0): number => {
+    if (!id) return -1;
+    if (guard > 5) return 0;
+    const c = allCategories.find((x) => x.id === id);
+    if (!c || !c.parentId) return 0;
+    return getDepth(c.parentId, guard + 1) + 1;
+  };
+
+  const currentDepth = isEdit ? getDepth(category!.id) : -1;
+
+  // 构造级联路径展示
+  const buildPath = (id: string | null): string => {
+    if (!id) return "—";
+    const path: string[] = [];
+    let cur = allCategories.find((c) => c.id === id);
+    let guard = 0;
+    while (cur && guard < 5) {
+      path.unshift(cur.name);
+      cur = cur.parentId ? allCategories.find((c) => c.id === cur!.parentId) : undefined;
+      guard++;
     }
-  }, [open, editing]);
+    return path.join(" / ");
+  };
+
+  // 编辑时禁止选择超过 2 级的父级（即只能选 0 或 1 级）；新建时同样限制
+  const parentOptions = allCategories.filter((c) => {
+    if (c.id === category?.id) return false;
+    const d = getDepth(c.id);
+    // 允许的父级深度为 0 或 1
+    return d < 2;
+  });
+
+  useEffect(() => {
+    if (open) {
+      setName(category?.name || "");
+      setParentId(category?.parentId ?? null);
+      setSort(category?.sort ?? 0);
+      setStatus(category?.status || "active");
+    }
+  }, [open, category]);
 
   const submit = async () => {
-    if (!name.trim()) {
-      toast.error("请输入类目名称");
+    if (!name) {
+      toast.error("请填写类目名称");
       return;
     }
-    setSubmitting(true);
-    const payload = {
-      name: name.trim(),
-      parentId: parentId || null,
-      sort: Number(sort) || 0,
-      status,
-    };
-    const url = editing ? `/api/categories/${editing.id}` : "/api/categories";
-    const method = editing ? "PUT" : "POST";
+    setSaving(true);
+    const url = isEdit ? `/api/categories/${category!.id}` : "/api/categories";
+    const method = isEdit ? "PUT" : "POST";
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ name, parentId, sort, status }),
     });
     const json = await res.json();
-    setSubmitting(false);
+    setSaving(false);
     if (json.success) {
-      toast.success(editing ? "已保存" : "已创建");
+      toast.success(isEdit ? "类目已更新" : "类目已创建");
       onSaved();
     } else {
       toast.error(json.error || "操作失败");
     }
   };
 
-  // 编辑时不允许把类目挂到自己或自己的子级下
-  const parentOptions = list.filter((c) => {
-    if (!editing) return true;
-    if (c.id === editing.id) return false;
-    // 排除子类目
-    let cur: Category | undefined = c;
-    while (cur) {
-      if (cur.parentId === editing.id) return false;
-      cur = list.find((x) => x.id === cur!.parentId);
-    }
-    return true;
-  });
+  if (!open) return null;
+
+  const targetDepth = isEdit ? currentDepth : (parentId ? getDepth(parentId) + 1 : 0);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{editing ? "编辑类目" : "新建类目"}</DialogTitle>
-          <DialogDescription>
-            {editing ? "修改类目信息" : "创建一个新的商品类目"}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="name">类目名称</Label>
-            <Input
-              id="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：男装"
-              maxLength={20}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>父级类目</Label>
-            <Select value={parentId || "root"} onValueChange={(v) => setParentId(v === "root" ? "" : v)}>
-              <SelectTrigger>
-                <SelectValue placeholder="选择父级类目（不选则为顶级）" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="root">— 顶级类目 —</SelectItem>
-                {parentOptions.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+      <div className="w-full max-w-lg rounded-lg bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+          <h3 className="text-base font-semibold text-slate-900">
+            {isEdit ? "编辑类目" : "新建类目"}
+          </h3>
+          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-3 px-5 py-4">
+          {isEdit && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              当前路径：<span className="text-slate-700">{buildPath(category!.id)}</span>
+            </div>
+          )}
+          <Field label="类目名称" required>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：衬衫" />
+          </Field>
+          <Field
+            label="父级类目"
+            hint="不选则为一级类目；最多支持 3 级"
+          >
+            <select
+              value={parentId || ""}
+              onChange={(e) => setParentId(e.target.value || null)}
+              className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="">— 无（一级类目）—</option>
+              {parentOptions.map((c) => {
+                const d = getDepth(c.id);
+                const prefix = d === 0 ? "" : d === 1 ? "　└ " : "　　　└ ";
+                return (
+                  <option key={c.id} value={c.id}>
+                    {prefix}
                     {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                  </option>
+                );
+              })}
+            </select>
+          </Field>
+          <div className="rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+            保存后本类目将位于{" "}
+            <span className="font-medium">
+              {["一级", "二级", "三级"][targetDepth] || `${targetDepth + 1} 级`}
+            </span>
+            ，最多 3 级。
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="sort">排序</Label>
+            <Field label="排序" hint="数字越小排越前">
               <Input
-                id="sort"
                 type="number"
                 value={sort}
                 onChange={(e) => setSort(Number(e.target.value))}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label>状态</Label>
-              <Select value={status} onValueChange={(v) => setStatus(v as CategoryStatus)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">启用</SelectItem>
-                  <SelectItem value="disabled">禁用</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            </Field>
+            <Field label="状态">
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as "active" | "disabled")}
+                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="active">启用</option>
+                <option value="disabled">停用</option>
+              </select>
+            </Field>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+        <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={submit} disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700">
-            {submitting ? "保存中..." : "保存"}
+          <Button onClick={submit} disabled={saving}>
+            {saving ? "保存中…" : isEdit ? "保存修改" : "创建类目"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </div>
+    </div>
   );
 }
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+function Field({
+  label,
+  required,
+  hint,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center px-5 py-16 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-        <FolderTree className="h-5 w-5" />
-      </div>
-      <div className="mt-3 text-sm font-medium text-slate-900">暂无类目</div>
-      <div className="mt-1 text-xs text-slate-500">创建第一个商品类目以开始组织商品</div>
-      <Button onClick={onCreate} size="sm" className="mt-4 bg-indigo-600 hover:bg-indigo-700">
-        <Plus className="mr-1.5 h-3.5 w-3.5" />
-        新建类目
-      </Button>
+    <div>
+      <label className="mb-1 block text-xs font-medium text-slate-700">
+        {label}
+        {required && <span className="ml-0.5 text-rose-500">*</span>}
+        {hint && <span className="ml-2 text-[11px] font-normal text-slate-400">{hint}</span>}
+      </label>
+      {children}
     </div>
   );
 }
