@@ -37,13 +37,20 @@ export default function SpecsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const params = new URLSearchParams();
-    if (keyword) params.set("keyword", keyword);
-    if (status) params.set("status", status);
-    const res = await fetch(`/api/specs?${params}`);
-    const json = await res.json();
-    if (json.success) setList(json.data);
-    setLoading(false);
+    try {
+      const params = new URLSearchParams();
+      if (keyword) params.set("keyword", keyword);
+      if (status) params.set("status", status);
+      const res = await fetch(`/api/specs?${params}`);
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) setList(json.data);
+      else toast.error(json.error || "加载规格失败");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载规格失败");
+    } finally {
+      setLoading(false);
+    }
   }, [keyword, status]);
 
   useEffect(() => {
@@ -60,29 +67,39 @@ export default function SpecsPage() {
   };
   const onDelete = async () => {
     if (!deleteTarget) return;
-    const res = await fetch(`/api/specs/${deleteTarget.id}`, { method: "DELETE" });
-    const json = await res.json();
-    if (json.success) {
-      toast.success("规格已删除");
-      setDeleteTarget(null);
-      load();
-    } else {
-      toast.error(json.error || "删除失败");
+    try {
+      const res = await fetch(`/api/specs/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success("规格已删除");
+        setDeleteTarget(null);
+        load();
+      } else {
+        toast.error(json.error || "删除失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "删除失败");
     }
   };
   const onToggleStatus = async (s: Spec) => {
     const next = s.status === "active" ? "disabled" : "active";
-    const res = await fetch(`/api/specs/${s.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      toast.success(next === "active" ? "已启用" : "已停用");
-      load();
-    } else {
-      toast.error(json.error || "操作失败");
+    try {
+      const res = await fetch(`/api/specs/${s.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: next }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success(next === "active" ? "已启用" : "已停用");
+        load();
+      } else {
+        toast.error(json.error || "操作失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失败");
     }
   };
 
@@ -326,20 +343,26 @@ function SpecDialog({
       return;
     }
     setSaving(true);
-    const url = spec ? `/api/specs/${spec.id}` : "/api/specs";
-    const method = spec ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, values, sort, status }),
-    });
-    const json = await res.json();
-    setSaving(false);
-    if (json.success) {
-      toast.success(spec ? "规格已更新" : "规格已创建");
-      onSaved();
-    } else {
-      toast.error(json.error || "操作失败");
+    try {
+      const url = spec ? `/api/specs/${spec.id}` : "/api/specs";
+      const method = spec ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, values, sort, status }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success(spec ? "规格已更新" : "规格已创建");
+        onSaved();
+      } else {
+        toast.error(json.error || "操作失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setSaving(false);
     }
   };
 

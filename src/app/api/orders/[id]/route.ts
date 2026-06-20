@@ -18,7 +18,12 @@ const FLOW: Record<OrderStatus, OrderStatus[]> = {
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = await req.json();
+  let body: Partial<{ status: OrderStatus; remark: string }>;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "请求体格式错误" }, { status: 400 });
+  }
   const current = db.orders.find(id);
   if (!current) return NextResponse.json({ success: false, error: "订单不存在" }, { status: 404 });
 

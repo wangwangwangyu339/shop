@@ -49,13 +49,20 @@ export default function CategoriesPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const params = new URLSearchParams();
-    if (keyword) params.set("keyword", keyword);
-    if (status) params.set("status", status);
-    const res = await fetch(`/api/categories?${params}`);
-    const json = await res.json();
-    if (json.success) setList(json.data);
-    setLoading(false);
+    try {
+      const params = new URLSearchParams();
+      if (keyword) params.set("keyword", keyword);
+      if (status) params.set("status", status);
+      const res = await fetch(`/api/categories?${params}`);
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) setList(json.data);
+      else toast.error(json.error || "加载类目失败");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载类目失败");
+    } finally {
+      setLoading(false);
+    }
   }, [keyword, status]);
 
   useEffect(() => {
@@ -137,30 +144,40 @@ export default function CategoriesPage() {
   };
   const onDelete = async () => {
     if (!deleteTarget) return;
-    const res = await fetch(`/api/categories/${deleteTarget.id}`, { method: "DELETE" });
-    const json = await res.json();
-    if (json.success) {
-      toast.success("类目已删除");
-      setDeleteTarget(null);
-      load();
-    } else {
-      toast.error(json.error || "删除失败");
+    try {
+      const res = await fetch(`/api/categories/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success("类目已删除");
+        setDeleteTarget(null);
+        load();
+      } else {
+        toast.error(json.error || "删除失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "删除失败");
     }
   };
 
   const onToggleStatus = async (c: Category) => {
     const next = c.status === "active" ? "disabled" : "active";
-    const res = await fetch(`/api/categories/${c.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      toast.success(next === "active" ? "已启用" : "已停用");
-      load();
-    } else {
-      toast.error(json.error || "操作失败");
+    try {
+      const res = await fetch(`/api/categories/${c.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: next }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success(next === "active" ? "已启用" : "已停用");
+        load();
+      } else {
+        toast.error(json.error || "操作失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失败");
     }
   };
 
@@ -501,20 +518,26 @@ function CategoryDialog({
       return;
     }
     setSaving(true);
-    const url = isEdit ? `/api/categories/${category!.id}` : "/api/categories";
-    const method = isEdit ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, parentId, sort, status }),
-    });
-    const json = await res.json();
-    setSaving(false);
-    if (json.success) {
-      toast.success(isEdit ? "类目已更新" : "类目已创建");
-      onSaved();
-    } else {
-      toast.error(json.error || "操作失败");
+    try {
+      const url = isEdit ? `/api/categories/${category!.id}` : "/api/categories";
+      const method = isEdit ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, parentId, sort, status }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success(isEdit ? "类目已更新" : "类目已创建");
+        onSaved();
+      } else {
+        toast.error(json.error || "操作失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setSaving(false);
     }
   };
 
