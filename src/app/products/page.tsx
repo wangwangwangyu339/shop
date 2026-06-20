@@ -13,6 +13,7 @@ import {
     Tag,
     Layers,
     AlertTriangle,
+    Maximize2,
 } from "lucide-react";
 
 import { toast } from "sonner";
@@ -104,6 +105,17 @@ export default function ProductsPage() {
     const [editing, setEditing] = useState<Product | null>(null);
     const [viewing, setViewing] = useState<Product | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+    const [preview, setPreview] = useState<{ url: string; name: string } | null>(null);
+
+    // ESC 关闭预览
+    useEffect(() => {
+        if (!preview) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setPreview(null);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [preview]);
 
     const loadDeps = useCallback(async () => {
         const [a, b, c] = await Promise.all([
@@ -326,11 +338,20 @@ export default function ProductsPage() {
                                             className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
                                             <td className="px-4 py-3">
                                                 <div className="flex items-center gap-3">
-                                                    {}
-                                                    <img
-                                                        src={p.cover}
-                                                        alt={p.name}
-                                                        className="h-10 w-10 rounded-md border border-slate-200 object-cover" />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPreview({ url: p.cover, name: p.name })}
+                                                        className="group relative shrink-0 cursor-zoom-in rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                                        title="点击预览">
+                                                        {}
+                                                        <img
+                                                            src={p.cover}
+                                                            alt={p.name}
+                                                            className="h-10 w-10 rounded-md border border-slate-200 object-cover transition group-hover:brightness-90" />
+                                                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-slate-900/0 opacity-0 transition group-hover:bg-slate-900/30 group-hover:opacity-100">
+                                                            <Maximize2 className="h-4 w-4 text-white drop-shadow" />
+                                                        </span>
+                                                    </button>
                                                     <div>
                                                         <div className="font-medium text-slate-900">{p.name}</div>
                                                         <div className="text-xs text-slate-400">{p.sku}</div>
@@ -418,7 +439,11 @@ export default function ProductsPage() {
                     setDialogOpen(false);
                     load();
                 }} />
-            <ProductDetailDialog product={viewing} onClose={() => setViewing(null)} />
+            <ProductDetailDialog
+                product={viewing}
+                onClose={() => setViewing(null)}
+                onPreview={img => setPreview(img)}
+            />
             <ConfirmDialog
                 open={!!deleteTarget}
                 title="删除商品"
@@ -427,6 +452,34 @@ export default function ProductsPage() {
                 onConfirm={onDelete}
                 confirmText="删除"
                 danger />
+
+            {preview && (
+                <div
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/80 p-6 backdrop-blur-sm animate-in fade-in"
+                    onClick={() => setPreview(null)}>
+                    <button
+                        type="button"
+                        onClick={() => setPreview(null)}
+                        className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white"
+                        aria-label="关闭预览">
+                        <X className="h-5 w-5" />
+                    </button>
+                    <div
+                        className="relative max-h-[85vh] max-w-4xl"
+                        onClick={e => e.stopPropagation()}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={preview.url}
+                            alt={preview.name}
+                            className="max-h-[85vh] w-auto rounded-lg object-contain shadow-2xl" />
+                        {preview.name && (
+                            <div className="absolute -bottom-10 left-0 right-0 truncate text-center text-sm text-white/90">
+                                {preview.name}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
@@ -886,10 +939,12 @@ function ProductDialog(
 function ProductDetailDialog(
     {
         product,
-        onClose
+        onClose,
+        onPreview
     }: {
         product: Product | null;
         onClose: () => void;
+        onPreview: (img: { url: string; name: string }) => void;
     }
 ) {
     if (!product)
@@ -912,11 +967,21 @@ function ProductDetailDialog(
                 <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
                     <div className="flex gap-4">
                         <div className="relative h-28 w-28 shrink-0">
-                            {}
-                            <img
-                                src={product.cover}
-                                alt={product.name}
-                                className="h-28 w-28 rounded-md border border-slate-200 object-cover" />
+                            <button
+                                type="button"
+                                onClick={() => onPreview({ url: product.cover, name: product.name })}
+                                className="group relative block cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                title="点击预览">
+                                {}
+                                <img
+                                    src={product.cover}
+                                    alt={product.name}
+                                    className="h-28 w-28 rounded-md border border-slate-200 object-cover transition group-hover:brightness-90" />
+                                <span
+                                    className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-slate-900/0 opacity-0 transition group-hover:bg-slate-900/30 group-hover:opacity-100">
+                                    <Maximize2 className="h-5 w-5 text-white drop-shadow" />
+                                </span>
+                            </button>
                             <span
                                 className="absolute right-1 top-1 rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-medium text-white tracking-wide">案例图
                                               </span>
