@@ -503,16 +503,23 @@ function Select(
     }
 ) {
     return (
-        <div className={`relative ${className || ""}`}>
+        <div className={`group relative ${className || ""}`}>
             <select
                 value={value}
                 onChange={e => onChange(e.target.value)}
-                className="h-9 w-full appearance-none rounded-md border border-slate-200 bg-white pl-3 pr-8 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                className="h-9 w-full appearance-none rounded-md border border-slate-200 bg-white pl-3 pr-14 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
                 <option value="">{placeholder}</option>
                 {options.map(o => <option key={o.value} value={o.value}>
                     {o.label}
                 </option>)}
             </select>
+            {value && <button
+                type="button"
+                onClick={() => onChange("")}
+                aria-label="清空选择"
+                className="absolute right-7 top-1/2 hidden h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 group-hover:flex">
+                <X className="h-3.5 w-3.5" />
+            </button>}
             <ChevronDown
                 className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         </div>
