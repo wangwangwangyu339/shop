@@ -106,20 +106,30 @@ export default function ProductsPage() {
     const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
 
     const loadDeps = useCallback(async () => {
-        const [a, b, c] = await Promise.all([
-            fetch("/api/categories").then(r => r.json()),
-            fetch("/api/brands").then(r => r.json()),
-            fetch("/api/specs").then(r => r.json())
-        ]);
+        try {
+            const [catRes, brandRes, specRes] = await Promise.all([
+                fetch("/api/categories"),
+                fetch("/api/brands"),
+                fetch("/api/specs")
+            ]);
 
-        if (a.success)
-            setCategories(a.data);
+            const [a, b, c] = await Promise.all([
+                catRes.ok ? catRes.json() : Promise.resolve({ success: false }),
+                brandRes.ok ? brandRes.json() : Promise.resolve({ success: false }),
+                specRes.ok ? specRes.json() : Promise.resolve({ success: false })
+            ]);
 
-        if (b.success)
-            setBrands(b.data);
+            if (a.success)
+                setCategories(a.data);
 
-        if (c.success)
-            setSpecs(c.data);
+            if (b.success)
+                setBrands(b.data);
+
+            if (c.success)
+                setSpecs(c.data);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "加载基础数据失败");
+        }
     }, []);
 
     useEffect(() => {
@@ -128,37 +138,44 @@ export default function ProductsPage() {
 
     const load = useCallback(async () => {
         setLoading(true);
-        const params = new URLSearchParams();
+        try {
+            const params = new URLSearchParams();
 
-        if (keyword)
-            params.set("keyword", keyword);
+            if (keyword)
+                params.set("keyword", keyword);
 
-        if (categoryId)
-            params.set("categoryId", categoryId);
+            if (categoryId)
+                params.set("categoryId", categoryId);
 
-        if (brandId)
-            params.set("brandId", brandId);
+            if (brandId)
+                params.set("brandId", brandId);
 
-        if (status)
-            params.set("status", status);
+            if (status)
+                params.set("status", status);
 
-        if (minPrice)
-            params.set("minPrice", minPrice);
+            if (minPrice)
+                params.set("minPrice", minPrice);
 
-        if (maxPrice)
-            params.set("maxPrice", maxPrice);
+            if (maxPrice)
+                params.set("maxPrice", maxPrice);
 
-        params.set("page", String(page));
-        params.set("pageSize", String(pageSize));
-        const res = await fetch(`/api/products?${params}`);
-        const json = await res.json();
+            params.set("page", String(page));
+            params.set("pageSize", String(pageSize));
+            const res = await fetch(`/api/products?${params}`);
+            if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+            const json = await res.json();
 
-        if (json.success) {
-            setList(json.data.items);
-            setTotal(json.data.total);
+            if (json.success) {
+                setList(json.data.items);
+                setTotal(json.data.total);
+            } else {
+                toast.error(json.error || "加载商品失败");
+            }
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "加载商品失败");
+        } finally {
+            setLoading(false);
         }
-
-        setLoading(false);
     }, [keyword, categoryId, brandId, status, minPrice, maxPrice, page, pageSize]);
 
     useEffect(() => {
@@ -189,18 +206,23 @@ export default function ProductsPage() {
         if (!deleteTarget)
             return;
 
-        const res = await fetch(`/api/products/${deleteTarget.id}`, {
-            method: "DELETE"
-        });
+        try {
+            const res = await fetch(`/api/products/${deleteTarget.id}`, {
+                method: "DELETE"
+            });
 
-        const json = await res.json();
+            if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+            const json = await res.json();
 
-        if (json.success) {
-            toast.success("商品已删除");
-            setDeleteTarget(null);
-            load();
-        } else {
-            toast.error(json.error || "删除失败");
+            if (json.success) {
+                toast.success("商品已删除");
+                setDeleteTarget(null);
+                load();
+            } else {
+                toast.error(json.error || "删除失败");
+            }
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "删除失败");
         }
     };
 
@@ -677,38 +699,44 @@ function ProductDialog(
         }
 
         setSaving(true);
-        const url = isEdit ? `/api/products/${product!.id}` : "/api/products";
-        const method = isEdit ? "PUT" : "POST";
+        try {
+            const url = isEdit ? `/api/products/${product!.id}` : "/api/products";
+            const method = isEdit ? "PUT" : "POST";
 
-        const res = await fetch(url, {
-            method,
+            const res = await fetch(url, {
+                method,
 
-            headers: {
-                "Content-Type": "application/json"
-            },
+                headers: {
+                    "Content-Type": "application/json"
+                },
 
-            body: JSON.stringify({
-                name,
-                sku: sku || undefined,
-                categoryId,
-                brandId: brandId || null,
-                specs: productSpecs,
-                price,
-                stock,
-                status,
-                cover: cover || `https://picsum.photos/seed/${Date.now()}/240/240`,
-                description
-            })
-        });
+                body: JSON.stringify({
+                    name,
+                    sku: sku || undefined,
+                    categoryId,
+                    brandId: brandId || null,
+                    specs: productSpecs,
+                    price,
+                    stock,
+                    status,
+                    cover: cover || `https://picsum.photos/seed/${Date.now()}/240/240`,
+                    description
+                })
+            });
 
-        const json = await res.json();
-        setSaving(false);
+            if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+            const json = await res.json();
 
-        if (json.success) {
-            toast.success(isEdit ? "商品已更新" : "商品已创建");
-            onSaved();
-        } else {
-            toast.error(json.error || "操作失败");
+            if (json.success) {
+                toast.success(isEdit ? "商品已更新" : "商品已创建");
+                onSaved();
+            } else {
+                toast.error(json.error || "操作失败");
+            }
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "操作失败");
+        } finally {
+            setSaving(false);
         }
     };
 

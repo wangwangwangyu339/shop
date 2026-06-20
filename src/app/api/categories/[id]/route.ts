@@ -10,7 +10,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = await req.json();
+  let body: Partial<{ name: string; parentId: string | null; sort: number; status: "active" | "disabled" }>;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "请求体格式错误" }, { status: 400 });
+  }
   try {
     const cat = db.categories.update(id, body);
     if (!cat) return NextResponse.json({ success: false, error: "类目不存在" }, { status: 404 });

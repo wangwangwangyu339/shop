@@ -79,17 +79,24 @@ export default function OrdersPage() {
 
   const load = React.useCallback(async () => {
     setLoading(true);
-    const params = new URLSearchParams();
-    if (keyword) params.set("keyword", keyword);
-    if (status) params.set("status", status);
-    if (startDate) params.set("startDate", startDate);
-    if (endDate) params.set("endDate", endDate);
-    params.set("page", String(page));
-    params.set("pageSize", String(pageSize));
-    const res = await fetch(`/api/orders?${params}`);
-    const json = await res.json();
-    if (json.success) setData(json.data);
-    setLoading(false);
+    try {
+      const params = new URLSearchParams();
+      if (keyword) params.set("keyword", keyword);
+      if (status) params.set("status", status);
+      if (startDate) params.set("startDate", startDate);
+      if (endDate) params.set("endDate", endDate);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
+      const res = await fetch(`/api/orders?${params}`);
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) setData(json.data);
+      else toast.error(json.error || "加载订单失败");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载订单失败");
+    } finally {
+      setLoading(false);
+    }
   }, [keyword, status, startDate, endDate, page, pageSize]);
 
   React.useEffect(() => {
@@ -319,35 +326,47 @@ function OrderDetailDialog({
 
   const transition = async (to: OrderStatus) => {
     setSubmitting(to);
-    const res = await fetch(`/api/orders/${order.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: to, remark }),
-    });
-    const json = await res.json();
-    setSubmitting(null);
-    if (json.success) {
-      toast.success(`订单状态已更新为「${STATUS_META.order[to].label}」`);
-      onChanged();
-      onClose();
-    } else {
-      toast.error(json.error || "操作失败");
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: to, remark }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success(`订单状态已更新为「${STATUS_META.order[to].label}」`);
+        onChanged();
+        onClose();
+      } else {
+        toast.error(json.error || "操作失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setSubmitting(null);
     }
   };
 
   const saveRemark = async () => {
     setSubmitting(order.status);
-    const res = await fetch(`/api/orders/${order.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ remark }),
-    });
-    const json = await res.json();
-    setSubmitting(null);
-    if (json.success) {
-      toast.success("备注已保存");
-    } else {
-      toast.error(json.error || "保存失败");
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ remark }),
+      });
+      if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+      const json = await res.json();
+      if (json.success) {
+        toast.success("备注已保存");
+      } else {
+        toast.error(json.error || "保存失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSubmitting(null);
     }
   };
 

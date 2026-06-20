@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import {
   TrendingUp,
@@ -66,14 +67,28 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
 
-  useEffect(() => {
-    fetch("/api/stats")
-      .then((r) => r.json())
-      .then((j) => j.success && setStats(j.data));
-    fetch("/api/orders?pageSize=5")
-      .then((r) => r.json())
-      .then((j) => j.success && setOrders(j.data.items));
+  const loadData = useCallback(async () => {
+    try {
+      const [statsRes, ordersRes] = await Promise.all([
+        fetch("/api/stats"),
+        fetch("/api/orders?pageSize=5"),
+      ]);
+      if (!statsRes.ok) throw new Error(`统计数据请求失败 (${statsRes.status})`);
+      if (!ordersRes.ok) throw new Error(`订单数据请求失败 (${ordersRes.status})`);
+      const statsJson = await statsRes.json();
+      const ordersJson = await ordersRes.json();
+      if (statsJson.success) setStats(statsJson.data);
+      else toast.error(statsJson.error || "获取统计数据失败");
+      if (ordersJson.success) setOrders(ordersJson.data.items);
+      else toast.error(ordersJson.error || "获取订单数据失败");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "数据加载失败，请稍后重试");
+    }
   }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   if (!stats) {
     return (
