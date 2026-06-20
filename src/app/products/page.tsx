@@ -892,6 +892,9 @@ function ProductDetailDialog({
               <span className="absolute right-1 top-1 rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-medium text-white tracking-wide">
                 案例图
               </span>
+              <span className="absolute inset-x-0 bottom-0 rounded-b-md bg-slate-900/60 px-1 py-0.5 text-center text-[10px] font-medium text-white tracking-wide">
+                图片仅作示例，以实物为准
+              </span>
             </div>
             <div className="flex-1 space-y-1.5 text-sm">
               <div className="text-lg font-semibold text-slate-900">{product.name}</div>
