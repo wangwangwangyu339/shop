@@ -84,17 +84,29 @@ export async function POST(req: NextRequest) {
   if (!body.categoryId) {
     return NextResponse.json({ success: false, error: "请选择类目" }, { status: 400 });
   }
+  const price = Number(body.price || 0);
+  const stock = Number(body.stock || 0);
+  if (!Number.isFinite(price) || price < 0) {
+    return NextResponse.json({ success: false, error: "价格不能为负数" }, { status: 400 });
+  }
+  if (!Number.isInteger(stock) || stock < 0) {
+    return NextResponse.json({ success: false, error: "库存不能为负数" }, { status: 400 });
+  }
+  const validStatuses = ["on_sale", "off_shelf", "out_of_stock"] as const;
+  const productStatus = validStatuses.includes(body.status as typeof validStatuses[number])
+    ? (body.status as ProductStatus)
+    : "on_sale";
   const product = db.products.create({
-    name: body.name,
-    sku: body.sku || `SKU${Date.now().toString().slice(-6)}`,
+    name: body.name.slice(0, 500),
+    sku: (body.sku || `SKU${Date.now().toString().slice(-6)}`).slice(0, 100),
     categoryId: body.categoryId,
     brandId: body.brandId || null,
     specs: body.specs || [],
-    price: Number(body.price || 0),
-    stock: Number(body.stock || 0),
-    status: body.status || "on_sale",
+    price,
+    stock,
+    status: productStatus,
     cover: body.cover || `https://picsum.photos/seed/${Date.now()}/240/240`,
-    description: body.description || "",
+    description: (body.description || "").slice(0, 5000),
   });
   return NextResponse.json({ success: true, data: product });
 }
