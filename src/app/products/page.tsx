@@ -882,12 +882,17 @@ function ProductDetailDialog({
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div className="flex gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={product.cover}
-              alt={product.name}
-              className="h-28 w-28 rounded-md border border-slate-200 object-cover"
-            />
+            <div className="relative h-28 w-28 shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={product.cover}
+                alt={product.name}
+                className="h-28 w-28 rounded-md border border-slate-200 object-cover"
+              />
+              <span className="absolute right-1 top-1 rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-medium text-white tracking-wide">
+                案例图
+              </span>
+            </div>
             <div className="flex-1 space-y-1.5 text-sm">
               <div className="text-lg font-semibold text-slate-900">{product.name}</div>
               <div className="text-xs text-slate-400">SKU：{product.sku}</div>
