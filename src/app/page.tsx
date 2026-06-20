@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   TrendingUp,
   Package,
-  ShoppingCart,
   AlertTriangle,
   Tag,
   Layers,

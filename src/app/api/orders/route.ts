@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db, type OrderStatus } from "@/lib/mock-db";
+import { ok, parsePagination, paginate } from "@/lib/api-helpers";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -7,8 +8,7 @@ export async function GET(req: NextRequest) {
   const status = (searchParams.get("status") || "") as OrderStatus | "";
   const startDate = searchParams.get("startDate") || "";
   const endDate = searchParams.get("endDate") || "";
-  const page = Math.max(1, Number(searchParams.get("page") || 1));
-  const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") || 10)));
+  const { page, pageSize } = parsePagination(searchParams);
 
   let list = db.orders.list();
 
@@ -30,15 +30,7 @@ export async function GET(req: NextRequest) {
     list = list.filter((o) => new Date(o.createdAt).getTime() <= t);
   }
 
-  // 按创建时间倒序
   list = [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  const total = list.length;
-  const start = (page - 1) * pageSize;
-  const items = list.slice(start, start + pageSize);
-
-  return NextResponse.json({
-    success: true,
-    data: { items, total, page, pageSize },
-  });
+  return ok(paginate(list, page, pageSize));
 }
