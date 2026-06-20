@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Search, Plus, Pencil, Trash2, Layers, ToggleLeft, ToggleRight, X, Plus as PlusIcon } from "lucide-react";
+import { Plus, Pencil, Trash2, Layers, ToggleRight, X, Plus as PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
+import { KpiCard } from "@/components/kpi-card";
+import { SearchInput } from "@/components/search-input";
+import { Field } from "@/components/field";
+import { FormDialog } from "@/components/form-dialog";
+import { useDelete, useToggleStatus, submitForm } from "@/hooks/use-crud";
 
 interface Spec {
   id: string;
@@ -58,33 +63,16 @@ export default function SpecsPage() {
     setEditing(s);
     setDialogOpen(true);
   };
+  const performDelete = useDelete("/api/specs", "规格", () => {
+    setDeleteTarget(null);
+    load();
+  });
   const onDelete = async () => {
     if (!deleteTarget) return;
-    const res = await fetch(`/api/specs/${deleteTarget.id}`, { method: "DELETE" });
-    const json = await res.json();
-    if (json.success) {
-      toast.success("规格已删除");
-      setDeleteTarget(null);
-      load();
-    } else {
-      toast.error(json.error || "删除失败");
-    }
+    await performDelete(deleteTarget.id);
   };
-  const onToggleStatus = async (s: Spec) => {
-    const next = s.status === "active" ? "disabled" : "active";
-    const res = await fetch(`/api/specs/${s.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      toast.success(next === "active" ? "已启用" : "已停用");
-      load();
-    } else {
-      toast.error(json.error || "操作失败");
-    }
-  };
+  const toggleStatus = useToggleStatus("/api/specs", load);
+  const onToggleStatus = (s: Spec) => toggleStatus(s.id, s.status);
 
   const totalValues = list.reduce((sum, s) => sum + s.values.length, 0);
   const activeCount = list.filter((s) => s.status === "active").length;
@@ -110,15 +98,11 @@ export default function SpecsPage() {
 
       <Section title="筛选条件" description="按名称/规格值搜索">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-[280px]">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜索规格名或值"
-              className="pl-9"
-            />
-          </div>
+          <SearchInput
+            value={keyword}
+            onChange={setKeyword}
+            placeholder="搜索规格名或值"
+          />
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
@@ -247,35 +231,6 @@ export default function SpecsPage() {
   );
 }
 
-function KpiCard({
-  label,
-  value,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: number;
-  icon: React.ComponentType<{ className?: string }>;
-  tone: "info" | "success" | "neutral";
-}) {
-  const toneClass = {
-    info: "text-sky-600 bg-sky-50",
-    success: "text-emerald-600 bg-emerald-50",
-    neutral: "text-slate-500 bg-slate-100",
-  }[tone];
-  return (
-    <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
-      <div className={`flex h-10 w-10 items-center justify-center rounded-md ${toneClass}`}>
-        <Icon className="h-5 w-5" />
-      </div>
-      <div>
-        <div className="text-xs uppercase tracking-wider text-slate-500">{label}</div>
-        <div className="text-2xl font-semibold tabular-nums text-slate-900">{value}</div>
-      </div>
-    </div>
-  );
-}
-
 function SpecDialog({
   open,
   spec,
@@ -326,142 +281,98 @@ function SpecDialog({
       return;
     }
     setSaving(true);
-    const url = spec ? `/api/specs/${spec.id}` : "/api/specs";
-    const method = spec ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, values, sort, status }),
+    const success = await submitForm({
+      endpoint: "/api/specs",
+      id: spec?.id,
+      data: { name, values, sort, status },
+      editLabel: "规格已更新",
+      createLabel: "规格已创建",
     });
-    const json = await res.json();
     setSaving(false);
-    if (json.success) {
-      toast.success(spec ? "规格已更新" : "规格已创建");
-      onSaved();
-    } else {
-      toast.error(json.error || "操作失败");
-    }
+    if (success) onSaved();
   };
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-lg rounded-lg bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <h3 className="text-base font-semibold text-slate-900">
-            {spec ? "编辑规格" : "新建规格"}
-          </h3>
-          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="space-y-3 px-5 py-4">
-          <Field label="规格名" required hint="如：颜色、尺寸、容量">
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="如：颜色"
-            />
-          </Field>
-          <Field
-            label="规格值"
-            required
-            hint="回车或点击 + 添加，商品可按需勾选具体值"
-          >
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
-              <div className="flex flex-wrap gap-1.5">
-                {values.map((v) => (
-                  <span
-                    key={v}
-                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
-                  >
-                    {v}
-                    <button
-                      type="button"
-                      onClick={() => removeValue(v)}
-                      className="text-slate-400 hover:text-rose-500"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-                <div className="inline-flex items-center gap-1">
-                  <Input
-                    value={newValue}
-                    onChange={(e) => setNewValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addValue();
-                      }
-                    }}
-                    placeholder="新增值"
-                    className="h-7 w-24 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={addValue}
-                    className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                  >
-                    <PlusIcon className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="排序" hint="数字越小排越前">
-              <Input
-                type="number"
-                value={sort}
-                onChange={(e) => setSort(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="状态">
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as "active" | "disabled")}
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+    <FormDialog
+      open={open}
+      title={spec ? "编辑规格" : "新建规格"}
+      onClose={onClose}
+      onSubmit={submit}
+      submitText={spec ? "保存修改" : "创建规格"}
+      saving={saving}
+    >
+      <Field label="规格名" required hint="如：颜色、尺寸、容量">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="如：颜色"
+        />
+      </Field>
+      <Field
+        label="规格值"
+        required
+        hint="回车或点击 + 添加，商品可按需勾选具体值"
+      >
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+          <div className="flex flex-wrap gap-1.5">
+            {values.map((v) => (
+              <span
+                key={v}
+                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
               >
-                <option value="active">启用</option>
-                <option value="disabled">停用</option>
-              </select>
-            </Field>
+                {v}
+                <button
+                  type="button"
+                  onClick={() => removeValue(v)}
+                  className="text-slate-400 hover:text-rose-500"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            <div className="inline-flex items-center gap-1">
+              <Input
+                value={newValue}
+                onChange={(e) => setNewValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addValue();
+                  }
+                }}
+                placeholder="新增值"
+                className="h-7 w-24 text-xs"
+              />
+              <button
+                type="button"
+                onClick={addValue}
+                className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <Button variant="outline" onClick={onClose}>
-            取消
-          </Button>
-          <Button onClick={submit} disabled={saving}>
-            {saving ? "保存中…" : spec ? "保存修改" : "创建规格"}
-          </Button>
-        </div>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="排序" hint="数字越小排越前">
+          <Input
+            type="number"
+            value={sort}
+            onChange={(e) => setSort(Number(e.target.value))}
+          />
+        </Field>
+        <Field label="状态">
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as "active" | "disabled")}
+            className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          >
+            <option value="active">启用</option>
+            <option value="disabled">停用</option>
+          </select>
+        </Field>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  hint,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-slate-700">
-        {label}
-        {required && <span className="ml-0.5 text-rose-500">*</span>}
-        {hint && <span className="ml-2 text-[11px] font-normal text-slate-400">{hint}</span>}
-      </label>
-      {children}
-    </div>
+    </FormDialog>
   );
 }

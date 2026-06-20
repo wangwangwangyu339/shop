@@ -1,12 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db, type OrderStatus } from "@/lib/mock-db";
+import { ok, err, notFound, resolveParams } from "@/lib/api-helpers";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const o = db.orders.find(id);
-  if (!o) return NextResponse.json({ success: false, error: "订单不存在" }, { status: 404 });
-  return NextResponse.json({ success: true, data: o });
-}
+const LABEL = "订单";
 
 const FLOW: Record<OrderStatus, OrderStatus[]> = {
   pending_pay: ["paid", "cancelled"],
@@ -16,22 +12,26 @@ const FLOW: Record<OrderStatus, OrderStatus[]> = {
   cancelled: [],
 };
 
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const id = await resolveParams(params);
+  const o = db.orders.find(id);
+  if (!o) return notFound(LABEL);
+  return ok(o);
+}
+
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+  const id = await resolveParams(params);
   const body = await req.json();
   const current = db.orders.find(id);
-  if (!current) return NextResponse.json({ success: false, error: "订单不存在" }, { status: 404 });
+  if (!current) return notFound(LABEL);
 
   if (body.status && body.status !== current.status) {
     const allowed = FLOW[current.status];
     if (!allowed.includes(body.status as OrderStatus)) {
-      return NextResponse.json(
-        { success: false, error: `订单状态 ${current.status} 不可变更为 ${body.status}` },
-        { status: 400 }
-      );
+      return err(`订单状态 ${current.status} 不可变更为 ${body.status}`);
     }
   }
 
   const o = db.orders.update(id, body);
-  return NextResponse.json({ success: true, data: o });
+  return ok(o);
 }

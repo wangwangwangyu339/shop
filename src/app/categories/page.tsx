@@ -2,14 +2,12 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
-  Search,
   Plus,
   Pencil,
   Trash2,
   FolderTree,
   ChevronRight,
   ChevronDown,
-  X,
   CornerDownRight,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +18,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
+import { SearchInput } from "@/components/search-input";
+import { Field } from "@/components/field";
+import { FormDialog } from "@/components/form-dialog";
+import { useDelete, useToggleStatus, submitForm } from "@/hooks/use-crud";
 
 interface Category {
   id: string;
@@ -62,7 +64,6 @@ export default function CategoriesPage() {
     load();
   }, [load]);
 
-  // 计算节点深度
   const depthMap = useMemo(() => {
     const m = new Map<string, number>();
     const byId = new Map(list.map((c) => [c.id, c]));
@@ -82,7 +83,6 @@ export default function CategoriesPage() {
     return m;
   }, [list]);
 
-  // 父子关系
   const childrenOf = useMemo(() => {
     const m = new Map<string | null, Category[]>();
     list.forEach((c) => {
@@ -96,7 +96,6 @@ export default function CategoriesPage() {
 
   const roots = childrenOf.get(null) || [];
 
-  // 过滤命中的节点及其所有祖先（保持树完整）
   const visibleIds = useMemo(() => {
     if (!keyword && !status) return null;
     const matched = new Set<string>();
@@ -135,34 +134,17 @@ export default function CategoriesPage() {
     setEditing(c);
     setDialogOpen(true);
   };
+  const performDelete = useDelete("/api/categories", "类目", () => {
+    setDeleteTarget(null);
+    load();
+  });
   const onDelete = async () => {
     if (!deleteTarget) return;
-    const res = await fetch(`/api/categories/${deleteTarget.id}`, { method: "DELETE" });
-    const json = await res.json();
-    if (json.success) {
-      toast.success("类目已删除");
-      setDeleteTarget(null);
-      load();
-    } else {
-      toast.error(json.error || "删除失败");
-    }
+    await performDelete(deleteTarget.id);
   };
 
-  const onToggleStatus = async (c: Category) => {
-    const next = c.status === "active" ? "disabled" : "active";
-    const res = await fetch(`/api/categories/${c.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      toast.success(next === "active" ? "已启用" : "已停用");
-      load();
-    } else {
-      toast.error(json.error || "操作失败");
-    }
-  };
+  const toggleStatusFn = useToggleStatus("/api/categories", load);
+  const onToggleStatus = (c: Category) => toggleStatusFn(c.id, c.status);
 
   const renderRow = (c: Category) => {
     const depth = depthMap.get(c.id) || 0;
@@ -205,15 +187,11 @@ export default function CategoriesPage() {
 
       <Section title="筛选条件" description="支持按名称、状态检索，自动展开命中节点">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-[280px]">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜索类目名称"
-              className="pl-9"
-            />
-          </div>
+          <SearchInput
+            value={keyword}
+            onChange={setKeyword}
+            placeholder="搜索类目名称"
+          />
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
@@ -453,7 +431,6 @@ function CategoryDialog({
 
   const isEdit = !!category && !!category.id;
 
-  // 计算当前节点的深度
   const getDepth = (id: string | null, guard = 0): number => {
     if (!id) return -1;
     if (guard > 5) return 0;
@@ -464,7 +441,6 @@ function CategoryDialog({
 
   const currentDepth = isEdit ? getDepth(category!.id) : -1;
 
-  // 构造级联路径展示
   const buildPath = (id: string | null): string => {
     if (!id) return "—";
     const path: string[] = [];
@@ -478,11 +454,9 @@ function CategoryDialog({
     return path.join(" / ");
   };
 
-  // 编辑时禁止选择超过 2 级的父级（即只能选 0 或 1 级）；新建时同样限制
   const parentOptions = allCategories.filter((c) => {
     if (c.id === category?.id) return false;
     const d = getDepth(c.id);
-    // 允许的父级深度为 0 或 1
     return d < 2;
   });
 
@@ -501,128 +475,84 @@ function CategoryDialog({
       return;
     }
     setSaving(true);
-    const url = isEdit ? `/api/categories/${category!.id}` : "/api/categories";
-    const method = isEdit ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, parentId, sort, status }),
+    const success = await submitForm({
+      endpoint: "/api/categories",
+      id: isEdit ? category!.id : undefined,
+      data: { name, parentId, sort, status },
+      editLabel: "类目已更新",
+      createLabel: "类目已创建",
     });
-    const json = await res.json();
     setSaving(false);
-    if (json.success) {
-      toast.success(isEdit ? "类目已更新" : "类目已创建");
-      onSaved();
-    } else {
-      toast.error(json.error || "操作失败");
-    }
+    if (success) onSaved();
   };
-
-  if (!open) return null;
 
   const targetDepth = isEdit ? currentDepth : (parentId ? getDepth(parentId) + 1 : 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-lg rounded-lg bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <h3 className="text-base font-semibold text-slate-900">
-            {isEdit ? "编辑类目" : "新建类目"}
-          </h3>
-          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
-            <X className="h-4 w-4" />
-          </button>
+    <FormDialog
+      open={open}
+      title={isEdit ? "编辑类目" : "新建类目"}
+      onClose={onClose}
+      onSubmit={submit}
+      submitText={isEdit ? "保存修改" : "创建类目"}
+      saving={saving}
+    >
+      {isEdit && (
+        <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+          当前路径：<span className="text-slate-700">{buildPath(category!.id)}</span>
         </div>
-        <div className="space-y-3 px-5 py-4">
-          {isEdit && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-              当前路径：<span className="text-slate-700">{buildPath(category!.id)}</span>
-            </div>
-          )}
-          <Field label="类目名称" required>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：衬衫" />
-          </Field>
-          <Field
-            label="父级类目"
-            hint="不选则为一级类目；最多支持 3 级"
-          >
-            <select
-              value={parentId || ""}
-              onChange={(e) => setParentId(e.target.value || null)}
-              className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            >
-              <option value="">— 无（一级类目）—</option>
-              {parentOptions.map((c) => {
-                const d = getDepth(c.id);
-                const prefix = d === 0 ? "" : d === 1 ? "　└ " : "　　　└ ";
-                return (
-                  <option key={c.id} value={c.id}>
-                    {prefix}
-                    {c.name}
-                  </option>
-                );
-              })}
-            </select>
-          </Field>
-          <div className="rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-            保存后本类目将位于{" "}
-            <span className="font-medium">
-              {["一级", "二级", "三级"][targetDepth] || `${targetDepth + 1} 级`}
-            </span>
-            ，最多 3 级。
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="排序" hint="数字越小排越前">
-              <Input
-                type="number"
-                value={sort}
-                onChange={(e) => setSort(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="状态">
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as "active" | "disabled")}
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              >
-                <option value="active">启用</option>
-                <option value="disabled">停用</option>
-              </select>
-            </Field>
-          </div>
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <Button variant="outline" onClick={onClose}>
-            取消
-          </Button>
-          <Button onClick={submit} disabled={saving}>
-            {saving ? "保存中…" : isEdit ? "保存修改" : "创建类目"}
-          </Button>
-        </div>
+      )}
+      <Field label="类目名称" required>
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：衬衫" />
+      </Field>
+      <Field
+        label="父级类目"
+        hint="不选则为一级类目；最多支持 3 级"
+      >
+        <select
+          value={parentId || ""}
+          onChange={(e) => setParentId(e.target.value || null)}
+          className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">— 无（一级类目）—</option>
+          {parentOptions.map((c) => {
+            const d = getDepth(c.id);
+            const prefix = d === 0 ? "" : d === 1 ? "　└ " : "　　　└ ";
+            return (
+              <option key={c.id} value={c.id}>
+                {prefix}
+                {c.name}
+              </option>
+            );
+          })}
+        </select>
+      </Field>
+      <div className="rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+        保存后本类目将位于{" "}
+        <span className="font-medium">
+          {["一级", "二级", "三级"][targetDepth] || `${targetDepth + 1} 级`}
+        </span>
+        ，最多 3 级。
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  hint,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-slate-700">
-        {label}
-        {required && <span className="ml-0.5 text-rose-500">*</span>}
-        {hint && <span className="ml-2 text-[11px] font-normal text-slate-400">{hint}</span>}
-      </label>
-      {children}
-    </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="排序" hint="数字越小排越前">
+          <Input
+            type="number"
+            value={sort}
+            onChange={(e) => setSort(Number(e.target.value))}
+          />
+        </Field>
+        <Field label="状态">
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as "active" | "disabled")}
+            className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          >
+            <option value="active">启用</option>
+            <option value="disabled">停用</option>
+          </select>
+        </Field>
+      </div>
+    </FormDialog>
   );
 }

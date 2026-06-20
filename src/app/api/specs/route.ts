@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/mock-db";
+import { ok, err, parseBodyOrError } from "@/lib/api-helpers";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -15,21 +16,18 @@ export async function GET(req: NextRequest) {
   if (status) {
     list = list.filter((s) => s.status === status);
   }
-  return NextResponse.json({ success: true, data: list });
+  return ok(list);
 }
 
 export async function POST(req: NextRequest) {
-  let body: { name?: string; values?: string[]; sort?: number; status?: "active" | "disabled" };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ success: false, error: "请求体格式错误" }, { status: 400 });
-  }
+  const result = await parseBodyOrError<{ name?: string; values?: string[]; sort?: number; status?: "active" | "disabled" }>(req);
+  if (result.error) return result.error;
+  const body = result.body;
   if (!body.name) {
-    return NextResponse.json({ success: false, error: "规格名称不能为空" }, { status: 400 });
+    return err("规格名称不能为空");
   }
   if (!body.values || !Array.isArray(body.values) || body.values.length === 0) {
-    return NextResponse.json({ success: false, error: "至少需要一个规格值" }, { status: 400 });
+    return err("至少需要一个规格值");
   }
   const spec = db.specs.create({
     name: body.name,
@@ -37,5 +35,5 @@ export async function POST(req: NextRequest) {
     sort: Number(body.sort ?? 0),
     status: body.status || "active",
   });
-  return NextResponse.json({ success: true, data: spec });
+  return ok(spec);
 }

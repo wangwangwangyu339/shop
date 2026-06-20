@@ -1,31 +1,31 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/mock-db";
+import { ok, err, notFound, okEmpty, resolveParams } from "@/lib/api-helpers";
+
+const LABEL = "类目";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+  const id = await resolveParams(params);
   const cat = db.categories.find(id);
-  if (!cat) return NextResponse.json({ success: false, error: "类目不存在" }, { status: 404 });
-  return NextResponse.json({ success: true, data: cat });
+  if (!cat) return notFound(LABEL);
+  return ok(cat);
 }
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+  const id = await resolveParams(params);
   const body = await req.json();
   try {
     const cat = db.categories.update(id, body);
-    if (!cat) return NextResponse.json({ success: false, error: "类目不存在" }, { status: 404 });
-    return NextResponse.json({ success: true, data: cat });
+    if (!cat) return notFound(LABEL);
+    return ok(cat);
   } catch (e) {
-    return NextResponse.json(
-      { success: false, error: e instanceof Error ? e.message : "更新失败" },
-      { status: 400 }
-    );
+    return err(e instanceof Error ? e.message : "更新失败");
   }
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const ok = db.categories.remove(id);
-  if (!ok) return NextResponse.json({ success: false, error: "类目不存在" }, { status: 404 });
-  return NextResponse.json({ success: true });
+  const id = await resolveParams(params);
+  const removed = db.categories.remove(id);
+  if (!removed) return notFound(LABEL);
+  return okEmpty();
 }

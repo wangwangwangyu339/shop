@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db, type ProductStatus } from "@/lib/mock-db";
+import { ok, err, parseBodyOrError, parsePagination, paginate } from "@/lib/api-helpers";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -9,8 +10,7 @@ export async function GET(req: NextRequest) {
   const status = (searchParams.get("status") || "") as ProductStatus | "";
   const minPrice = Number(searchParams.get("minPrice") || 0);
   const maxPrice = Number(searchParams.get("maxPrice") || 0);
-  const page = Math.max(1, Number(searchParams.get("page") || 1));
-  const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") || 10)));
+  const { page, pageSize } = parsePagination(searchParams);
 
   const categoryMap = new Map(db.categories.list().map((c) => [c.id, c.name]));
   const brandMap = new Map(db.brands.list().map((b) => [b.id, b.name]));
@@ -27,7 +27,6 @@ export async function GET(req: NextRequest) {
     );
   }
   if (categoryId) {
-    // 包含子级（无论 2 级还是 3 级）
     const childIds = new Set([categoryId]);
     let added = true;
     while (added) {
@@ -50,18 +49,11 @@ export async function GET(req: NextRequest) {
   if (minPrice > 0) list = list.filter((p) => p.price >= minPrice);
   if (maxPrice > 0) list = list.filter((p) => p.price <= maxPrice);
 
-  const total = list.length;
-  const start = (page - 1) * pageSize;
-  const items = list.slice(start, start + pageSize);
-
-  return NextResponse.json({
-    success: true,
-    data: { items, total, page, pageSize },
-  });
+  return ok(paginate(list, page, pageSize));
 }
 
 export async function POST(req: NextRequest) {
-  let body: {
+  const result = await parseBodyOrError<{
     name?: string;
     sku?: string;
     categoryId?: string;
@@ -72,17 +64,14 @@ export async function POST(req: NextRequest) {
     status?: ProductStatus;
     cover?: string;
     description?: string;
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ success: false, error: "请求体格式错误" }, { status: 400 });
-  }
+  }>(req);
+  if (result.error) return result.error;
+  const body = result.body;
   if (!body.name) {
-    return NextResponse.json({ success: false, error: "商品名称不能为空" }, { status: 400 });
+    return err("商品名称不能为空");
   }
   if (!body.categoryId) {
-    return NextResponse.json({ success: false, error: "请选择类目" }, { status: 400 });
+    return err("请选择类目");
   }
   const product = db.products.create({
     name: body.name,
@@ -96,5 +85,5 @@ export async function POST(req: NextRequest) {
     cover: body.cover || `https://picsum.photos/seed/${Date.now()}/240/240`,
     description: body.description || "",
   });
-  return NextResponse.json({ success: true, data: product });
+  return ok(product);
 }

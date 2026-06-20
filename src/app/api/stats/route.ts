@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
 import { db } from "@/lib/mock-db";
+import { ok } from "@/lib/api-helpers";
 
 export async function GET() {
   const products = db.products.list();
@@ -20,7 +20,6 @@ export async function GET() {
     return acc;
   }, {});
 
-  // 7-day trend
   const trend: { date: string; amount: number; count: number }[] = [];
   const now = new Date();
   for (let i = 6; i >= 0; i--) {
@@ -43,21 +42,18 @@ export async function GET() {
     .slice(0, 5)
     .map((p) => ({ id: p.id, name: p.name, sales: p.sales, stock: p.stock, cover: p.cover }));
 
-  return NextResponse.json({
-    success: true,
-    data: {
-      totalRevenue,
-      orderCount: orders.length,
-      productCount: products.length,
-      activeProductCount: products.filter((p) => p.status === "on_sale").length,
-      lowStockCount,
-      outOfStockCount,
-      categoryCount: categories.length,
-      brandCount: brands.length,
-      specCount: specs.length,
-      orderStatusGroups,
-      trend,
-      topProducts,
-    },
+  return ok({
+    totalRevenue,
+    orderCount: orders.length,
+    productCount: products.length,
+    activeProductCount: products.filter((p) => p.status === "on_sale").length,
+    lowStockCount,
+    outOfStockCount,
+    categoryCount: categories.length,
+    brandCount: brands.length,
+    specCount: specs.length,
+    orderStatusGroups,
+    trend,
+    topProducts,
   });
 }
